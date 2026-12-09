@@ -14,9 +14,12 @@
 #define CMD_GET_PRODUCT_NAME 0xD014
 #define CMD_DEVICE_RESET     0xD304
 #define CMD_AMBIENT_PRESSURE 0x6720
+#define CMD_FAN_CLEANING     0x5607
 
 #define RESET_MS     1200
 #define START_MS     50
+#define STOP_MS      1400   /* before the next command after a stop */
+#define CLEAN_MS     10000  /* fan at full speed, then it stops by itself */
 #define CMD_MS       20     /* minimum gap after every command */
 #define I2C_SPEED_HZ 100000 /* SEN6x supports standard mode only */
 
@@ -146,6 +149,23 @@ esp_err_t sen66_set_pressure(sen66_handle_t handle, float pressure_pa)
 	ESP_RETURN_ON_ERROR(sensirion_write(handle->i2c, CMD_AMBIENT_PRESSURE, &hpa, 1), TAG,
 	                    "set pressure");
 	sensirion_delay_ms(CMD_MS);
+	return ESP_OK;
+}
+
+esp_err_t sen66_fan_clean(sen66_handle_t handle)
+{
+	ESP_RETURN_ON_FALSE(handle, ESP_ERR_INVALID_ARG, TAG, "NULL argument");
+
+	/* fan cleaning is an idle-mode command */
+	ESP_RETURN_ON_ERROR(sensirion_write(handle->i2c, CMD_STOP, NULL, 0), TAG, "stop");
+	sensirion_delay_ms(STOP_MS);
+	ESP_RETURN_ON_ERROR(sensirion_write(handle->i2c, CMD_FAN_CLEANING, NULL, 0), TAG,
+	                    "fan cleaning");
+	sensirion_delay_ms(CLEAN_MS + CMD_MS);
+	ESP_RETURN_ON_ERROR(sensirion_write(handle->i2c, CMD_START, NULL, 0), TAG, "start");
+	sensirion_delay_ms(START_MS);
+
+	ESP_LOGD(TAG, "fan cleaned");
 	return ESP_OK;
 }
 

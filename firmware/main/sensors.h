@@ -146,6 +146,17 @@ bool sensors_qty_supported(sensors_qty_t q);
  */
 uint32_t sensors_get_period(void);
 
+/**
+ * @brief Ask the sensors task to clean the SEN66 fan.
+ *
+ * Returns at once; the task wakes, cleans (about 12 s, during which no sensor
+ * is read) and then hides PM for CONFIG_ENVMON_PM_WARMUP_S again. If the SEN66
+ * is offline, it is cleaned once it is back.
+ *
+ * @return ESP_OK, or ESP_ERR_NOT_SUPPORTED if the board has no SEN66
+ */
+esp_err_t sensors_sen66_clean(void);
+
 #ifdef __cplusplus
 }
 #endif

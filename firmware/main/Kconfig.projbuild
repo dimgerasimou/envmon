@@ -17,4 +17,15 @@ menu "envmon"
 		  90 s was seen). PM is reported as unknown for this long after every
 		  (re)start of the sensor. 0 = report right away.
 
+	config ENVMON_SEN66_CLEAN_DAYS
+		int "Clean the SEN66 fan every N days (0 = never)"
+		range 0 30
+		default 7
+		help
+		  The SEN66 does not clean itself. Fan cleaning runs the fan at full
+		  speed for 10 s to blow dust out; measurements pause for ~12 s and PM
+		  is hidden for ENVMON_PM_WARMUP_S afterwards. Counted from boot. A
+		  cleaning can also be started with the console command "clean" or
+		  the "Fan cleaning" button in Home Assistant.
+
 endmenu

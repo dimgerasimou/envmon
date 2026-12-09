@@ -15,6 +15,7 @@ typedef struct {
 	const char *avail;      /*!< "online" / "offline" */
 	const char *period;     /*!< Current read period in seconds, retained */
 	const char *period_set; /*!< HA publishes the new period here */
+	const char *fan_clean;  /*!< HA publishes "PRESS" here to clean the SEN66 fan */
 } ha_topics_t;
 
 /**
@@ -27,7 +28,8 @@ typedef struct {
  * empty retained message removes any old entity.
  *
  * Also announces a "Read period" number entity, under the device's
- * configuration section, that HA can change.
+ * configuration section, that HA can change, and, on boards with a SEN66, a
+ * "Fan cleaning" button.
  *
  * Call on every MQTT connect: HA may have been reset meanwhile.
  *

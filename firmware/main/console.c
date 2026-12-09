@@ -248,6 +248,17 @@ static int cmd_status(int argc, char **argv)
 	return 0;
 }
 
+static int cmd_clean(int argc, char **argv)
+{
+	if (sensors_sen66_clean() != ESP_OK) {
+		printf("no SEN66 on this board\n");
+		return 1;
+	}
+	printf("SEN66 fan cleaning started: ~12 s, then PM is hidden for %d s\n",
+	       CONFIG_ENVMON_PM_WARMUP_S);
+	return 0;
+}
+
 esp_err_t console_start(void)
 {
 	esp_console_repl_t *repl = NULL;
@@ -273,6 +284,9 @@ esp_err_t console_start(void)
 		{ .command = "status",
 		  .help = "Uptime, reset reason, memory, WiFi, MQTT",
 		  .func = cmd_status },
+		{ .command = "clean",
+		  .help = "Clean the SEN66 fan (10 s at full speed)",
+		  .func = cmd_clean },
 		{ .command = "reboot", .help = "Restart the node", .func = cmd_reboot },
 		{ .command = "factory-reset",
 		  .help = "Erase all settings and restart",

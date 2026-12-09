@@ -5,6 +5,7 @@
 #include "freertos/task.h"
 #include "esp_check.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "board.h"
 #include "aht10.h"
 #include "bmp280.h"
@@ -162,8 +163,10 @@ static void read_sht40(sample_t *smp)
 #if CONFIG_BOARD_HAS_SEN66
 static sen66_handle_t s_sen66;
 static sensor_state_t s_sen66_st = { .name = "SEN66" };
-static float s_sen66_pressure;   /* compensation last sent, 0 = none since init */
-static TickType_t s_sen66_start; /* tick of the last (re)start, for the PM warm-up */
+static float s_sen66_pressure;        /* compensation last sent, 0 = none since init */
+static TickType_t s_sen66_start;      /* tick of the last (re)start, for the PM warm-up */
+static atomic_bool s_sen66_clean_req; /* set by sensors_sen66_clean() */
+static int64_t s_sen66_cleaned_us;    /* esp_timer time of the last cleaning, 0 = boot */
 
 static esp_err_t open_sen66(void)
 {
@@ -192,12 +195,35 @@ static void check_sen66_status(void)
 	}
 }
 
+/* The SEN66 never cleans itself: do it every CONFIG_ENVMON_SEN66_CLEAN_DAYS. */
+static bool sen66_clean_due(void)
+{
+	const int64_t every_us = (int64_t)CONFIG_ENVMON_SEN66_CLEAN_DAYS * 24 * 3600 * 1000000;
+
+	return every_us > 0 && esp_timer_get_time() - s_sen66_cleaned_us >= every_us;
+}
+
+static void clean_sen66(void)
+{
+	ESP_LOGI(TAG, "SEN66 fan cleaning (~12 s)");
+
+	esp_err_t err = sen66_fan_clean(s_sen66);
+
+	s_sen66_cleaned_us = esp_timer_get_time();
+	s_sen66_start = xTaskGetTickCount(); /* the fan stirs up dust again: hide PM */
+	if (err != ESP_OK) /* sensor may be idle now: reads fail and the retry path resets it */
+		ESP_LOGW(TAG, "SEN66 fan cleaning failed: %s", esp_err_to_name(err));
+}
+
 static void read_sen66(sample_t *smp)
 {
 	sen66_data_t d;
 
 	if (!s_sen66 && (!retry_due(&s_sen66_st) || open_sen66() != ESP_OK))
 		return;
+
+	if (atomic_exchange(&s_sen66_clean_req, false) || sen66_clean_due())
+		clean_sen66();
 
 	esp_err_t err = sen66_read(s_sen66, &d);
 
@@ -507,6 +533,18 @@ esp_err_t sensors_set_period(uint32_t period_ms)
 	if (s_task)
 		xTaskNotifyGive(s_task);
 	return ESP_OK;
+}
+
+esp_err_t sensors_sen66_clean(void)
+{
+#if CONFIG_BOARD_HAS_SEN66
+	atomic_store(&s_sen66_clean_req, true);
+	if (s_task)
+		xTaskNotifyGive(s_task); /* wake it now instead of at the next period */
+	return ESP_OK;
+#else
+	return ESP_ERR_NOT_SUPPORTED;
+#endif
 }
 
 esp_err_t sensors_get_latest(sensors_data_t *best, sensors_readings_t *all)

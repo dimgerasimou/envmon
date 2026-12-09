@@ -103,6 +103,22 @@ esp_err_t sen66_read_status(sen66_handle_t handle, uint32_t *status);
 esp_err_t sen66_set_pressure(sen66_handle_t handle, float pressure_pa);
 
 /**
+ * @brief Clean the fan: stop measuring, run the fan at full speed for 10 s, start again.
+ *
+ * Blows dust out of the sensor. The SEN66 has no automatic cleaning, and the
+ * command only works in idle mode, so this stops and restarts the measurement.
+ * The VOC/NOx algorithm states and the ambient pressure are kept. PM reads high
+ * for a while afterwards, as after any start.
+ *
+ * Blocks for about 11.5 s.
+ *
+ * @note Not thread-safe.
+ *
+ * @return ESP_OK, ESP_ERR_INVALID_ARG, or an I2C error (the sensor may be left idle)
+ */
+esp_err_t sen66_fan_clean(sen66_handle_t handle);
+
+/**
  * @brief Stop measuring (fan off), remove the sensor from the bus and free the handle.
  */
 void sen66_delete(sen66_handle_t handle);

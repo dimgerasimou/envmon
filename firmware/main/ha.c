@@ -137,6 +137,29 @@ static esp_err_t publish_period(esp_mqtt_client_handle_t client, const ha_topics
 	return send(client, topic, buf, n, overflow);
 }
 
+/* A button entity: HA publishes payload_press to command_topic when pressed. */
+static esp_err_t publish_fan_clean(esp_mqtt_client_handle_t client, const ha_topics_t *t, char *buf,
+                                   size_t size)
+{
+	char topic[TOPIC_MAX];
+	size_t n = 0;
+	bool overflow = false;
+
+	snprintf(topic, sizeof(topic), "homeassistant/button/envmon_%s/fan_clean/config", t->node);
+#if !CONFIG_BOARD_HAS_SEN66
+	esp_mqtt_client_publish(client, topic, "", 0, 1, 1); /* remove an old button */
+	return ESP_ERR_NOT_SUPPORTED;
+#endif
+	append(buf, size, &n, &overflow,
+	       "{\"name\":\"Fan cleaning\",\"unique_id\":\"envmon_%s_fan_clean\","
+	       "\"command_topic\":\"%s\",\"payload_press\":\"PRESS\","
+	       "\"availability_topic\":\"%s\",\"icon\":\"mdi:fan\","
+	       "\"entity_category\":\"config\"",
+	       t->node, t->fan_clean, t->avail);
+	append_device(buf, size, &n, &overflow, t->node);
+	return send(client, topic, buf, n, overflow);
+}
+
 esp_err_t ha_publish_discovery(esp_mqtt_client_handle_t client, const ha_topics_t *t)
 {
 	static char buf[PAYLOAD_MAX]; /* static: only the MQTT task calls this */
@@ -157,6 +180,11 @@ esp_err_t ha_publish_discovery(esp_mqtt_client_handle_t client, const ha_topics_
 	if (err != ESP_OK)
 		ret = err;
 
-	ESP_LOGI(TAG, "discovery: %d sensors + read period announced", published);
+	err = publish_fan_clean(client, t, buf, sizeof(buf));
+	if (err != ESP_OK && err != ESP_ERR_NOT_SUPPORTED)
+		ret = err;
+
+	ESP_LOGI(TAG, "discovery: %d sensors + read period%s announced", published,
+	         err == ESP_ERR_NOT_SUPPORTED ? "" : " + fan cleaning");
 	return ret;
 }

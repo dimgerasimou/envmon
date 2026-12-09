@@ -21,6 +21,7 @@ static char s_topic_state[TOPIC_MAX];
 static char s_topic_avail[TOPIC_MAX];
 static char s_topic_period[TOPIC_MAX];
 static char s_topic_period_set[TOPIC_MAX];
+static char s_topic_fan_clean[TOPIC_MAX];
 static char s_node[SETTINGS_NODE_NAME_MAX];
 static ha_topics_t s_ha_topics;
 
@@ -75,6 +76,17 @@ static void on_period_set(const char *data, int len)
 	publish_period(); /* echo the real value: a rejected one snaps back in HA */
 }
 
+/* HA's "Fan cleaning" button was pressed */
+static void on_fan_clean(const char *data, int len)
+{
+	if (len != 5 || memcmp(data, "PRESS", 5) != 0) {
+		ESP_LOGW(TAG, "fan_clean: bad payload");
+		return;
+	}
+	if (sensors_sen66_clean() == ESP_OK)
+		ESP_LOGI(TAG, "fan cleaning requested from Home Assistant");
+}
+
 static bool topic_is(const esp_mqtt_event_t *e, const char *topic)
 {
 	return e->topic_len == (int)strlen(topic) && memcmp(e->topic, topic, e->topic_len) == 0;
@@ -92,6 +104,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 		ha_publish_discovery(s_client, &s_ha_topics);
 		/* clean session: the broker forgets subscriptions, so subscribe on every connect */
 		esp_mqtt_client_subscribe(s_client, s_topic_period_set, 1);
+		esp_mqtt_client_subscribe(s_client, s_topic_fan_clean, 1);
 		publish_period();
 		/* retained, so it replaces the "offline" the broker may hold from our last will */
 		esp_mqtt_client_publish(s_client, s_topic_avail, "online", 0, 1, 1);
@@ -106,8 +119,12 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 
 	case MQTT_EVENT_DATA:
 		/* small payloads arrive in one piece; current_data_offset > 0 = a fragment */
-		if (e->current_data_offset == 0 && topic_is(e, s_topic_period_set))
+		if (e->current_data_offset != 0)
+			break;
+		if (topic_is(e, s_topic_period_set))
 			on_period_set(e->data, e->data_len);
+		else if (topic_is(e, s_topic_fan_clean))
+			on_fan_clean(e->data, e->data_len);
 		break;
 
 	case MQTT_EVENT_ERROR:
@@ -140,6 +157,8 @@ esp_err_t mqtt_pub_start(void)
 	snprintf(s_topic_period, sizeof(s_topic_period), "envmon/%s/period", cfg.node_name);
 	snprintf(s_topic_period_set, sizeof(s_topic_period_set), "envmon/%s/period/set",
 	         cfg.node_name);
+	snprintf(s_topic_fan_clean, sizeof(s_topic_fan_clean), "envmon/%s/fan_clean",
+	         cfg.node_name);
 	snprintf(client_id, sizeof(client_id), "envmon-%s", cfg.node_name);
 
 	s_ha_topics = (ha_topics_t){
@@ -148,6 +167,7 @@ esp_err_t mqtt_pub_start(void)
 		.avail = s_topic_avail,
 		.period = s_topic_period,
 		.period_set = s_topic_period_set,
+		.fan_clean = s_topic_fan_clean,
 	};
 
 	const esp_mqtt_client_config_t mcfg = {
