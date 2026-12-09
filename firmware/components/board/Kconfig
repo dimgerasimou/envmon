@@ -1,5 +1,21 @@
 menu "Board"
 
+	choice BOARD_POWER
+		prompt "Power source"
+		default BOARD_POWER_MAINS
+		help
+		  How the node is powered decides how it measures.
+
+		config BOARD_POWER_MAINS
+			bool "Mains / USB: sensors run continuously"
+			help
+			  The sensors task samples every ENVMON_SAMPLE_MS, reports the
+			  average once per report period and reports big jumps at once.
+
+		# A battery option (deep sleep between single reads) can be added
+		# here later.
+	endchoice
+
 	menu "I2C bus"
 
 		config BOARD_I2C_SDA

@@ -13,7 +13,7 @@ typedef struct {
 	const char *node;       /*!< Node name, e.g. "livingroom" */
 	const char *state;      /*!< State JSON */
 	const char *avail;      /*!< "online" / "offline" */
-	const char *period;     /*!< Current read period in seconds, retained */
+	const char *period;     /*!< Current report period in seconds, retained */
 	const char *period_set; /*!< HA publishes the new period here */
 	const char *fan_clean;  /*!< HA publishes "PRESS" here to clean the SEN66 fan */
 } ha_topics_t;
@@ -27,7 +27,7 @@ typedef struct {
  * with the availability topic. For every quantity it does not support, an
  * empty retained message removes any old entity.
  *
- * Also announces a "Read period" number entity, under the device's
+ * Also announces a "Report period" number entity, under the device's
  * configuration section, that HA can change, and, on boards with a SEN66, a
  * "Fan cleaning" button.
  *

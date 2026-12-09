@@ -23,7 +23,8 @@ static int cmd_show(int argc, char **argv)
 	settings_get(&cfg);
 	printf("wifi_ssid  %s\n", cfg.wifi_ssid[0] ? cfg.wifi_ssid : "(not set)");
 	printf("wifi_pass  %s\n", cfg.wifi_pass[0] ? "********" : "(not set)");
-	printf("period     %lu s\n", (unsigned long)(cfg.period_ms / 1000));
+	printf("period     %lu s (report; samples every %d ms)\n",
+	       (unsigned long)(cfg.period_ms / 1000), CONFIG_ENVMON_SAMPLE_MS);
 	printf("node_name  %s\n", cfg.node_name);
 	printf("mqtt_uri   %s\n", cfg.mqtt_uri[0] ? cfg.mqtt_uri : "(not set)");
 	printf("mqtt_user  %s\n", cfg.mqtt_user[0] ? cfg.mqtt_user : "(anonymous)");

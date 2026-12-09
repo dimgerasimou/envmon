@@ -126,7 +126,7 @@ static esp_err_t publish_period(esp_mqtt_client_handle_t client, const ha_topics
 
 	snprintf(topic, sizeof(topic), "homeassistant/number/envmon_%s/period/config", t->node);
 	append(buf, size, &n, &overflow,
-	       "{\"name\":\"Read period\",\"unique_id\":\"envmon_%s_period\","
+	       "{\"name\":\"Report period\",\"unique_id\":\"envmon_%s_period\","
 	       "\"command_topic\":\"%s\",\"state_topic\":\"%s\","
 	       "\"availability_topic\":\"%s\",\"min\":%d,\"max\":%d,\"step\":1,"
 	       "\"mode\":\"box\",\"unit_of_measurement\":\"s\",\"device_class\":\"duration\","
@@ -184,7 +184,7 @@ esp_err_t ha_publish_discovery(esp_mqtt_client_handle_t client, const ha_topics_
 	if (err != ESP_OK && err != ESP_ERR_NOT_SUPPORTED)
 		ret = err;
 
-	ESP_LOGI(TAG, "discovery: %d sensors + read period%s announced", published,
+	ESP_LOGI(TAG, "discovery: %d sensors + report period%s announced", published,
 	         err == ESP_ERR_NOT_SUPPORTED ? "" : " + fan cleaning");
 	return ret;
 }

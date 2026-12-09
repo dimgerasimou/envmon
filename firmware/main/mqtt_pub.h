@@ -17,7 +17,7 @@ extern "C" {
  * retained, to envmon/<node_name>/availability; the broker publishes
  * "offline" there for us (last will) if the node disappears. Also
  * (re)publishes the Home Assistant discovery configs on every connect, and
- * listens on envmon/<node_name>/period/set for a new read period in
+ * listens on envmon/<node_name>/period/set for a new report period in
  * seconds, which it saves, applies and echoes to envmon/<node_name>/period. The client
  * reconnects on its own, so this can be called before WiFi is up.
  *

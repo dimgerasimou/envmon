@@ -12,8 +12,8 @@
 extern "C" {
 #endif
 
-#define SENSORS_PERIOD_MIN_MS 2000    /*!< Shortest allowed read period */
-#define SENSORS_PERIOD_MAX_MS 3600000 /*!< Longest allowed read period (1 h) */
+#define SENSORS_PERIOD_MIN_MS 2000    /*!< Shortest allowed report period */
+#define SENSORS_PERIOD_MAX_MS 3600000 /*!< Longest allowed report period (1 h) */
 
 /**
  * @brief One measured quantity and the sensor that supplied it
@@ -85,13 +85,19 @@ typedef struct {
  * @brief Start the periodic sensor task.
  *
  * Initializes the sensors enabled in the board config, then reads them every
- * period and publishes the latest sample to a single-slot queue. A sensor
- * that is missing or stops answering does not stop the task: its values are
- * marked invalid and it is retried in the background with a growing delay.
+ * CONFIG_ENVMON_SAMPLE_MS. Once per period it puts the average of those
+ * samples on a single-slot queue (a report). A big jump in a value is
+ * reported at once, as the newest sample, and starts a new period; so is the
+ * first sample after boot. A quantity with no valid sample in the period is
+ * invalid in the report.
+ *
+ * A sensor that is missing or stops answering does not stop the task: its
+ * values are marked invalid and it is retried in the background with a
+ * growing delay.
  *
  * The board I2C bus must be initialized first.
  *
- * @param period_ms  Time between reads, SENSORS_PERIOD_MIN_MS to SENSORS_PERIOD_MAX_MS.
+ * @param period_ms  Time between reports, SENSORS_PERIOD_MIN_MS to SENSORS_PERIOD_MAX_MS.
  * @param ret_queue  Returned queue of sensors_data_t, read with xQueueReceive().
  * @return
  *     - ESP_OK on success
@@ -103,10 +109,9 @@ typedef struct {
 esp_err_t sensors_start(uint32_t period_ms, QueueHandle_t *ret_queue);
 
 /**
- * @brief Change the read period.
+ * @brief Change the report period.
  *
- * Safe to call from any task. If the sensor task is running, it reads
- * immediately and then continues with the new period.
+ * Safe to call from any task. Takes effect for the period that is running.
  *
  * @param period_ms  SENSORS_PERIOD_MIN_MS to SENSORS_PERIOD_MAX_MS.
  * @return ESP_OK, or ESP_ERR_INVALID_ARG if out of range.
@@ -114,7 +119,7 @@ esp_err_t sensors_start(uint32_t period_ms, QueueHandle_t *ret_queue);
 esp_err_t sensors_set_period(uint32_t period_ms);
 
 /**
- * @brief Copy the latest sample. Safe to call from any task.
+ * @brief Copy the newest sample (not averaged). Safe to call from any task.
  *
  * Unlike the queue, reading this does not consume the sample.
  *
@@ -142,7 +147,7 @@ const sensors_qty_info_t *sensors_qty_info(sensors_qty_t q);
 bool sensors_qty_supported(sensors_qty_t q);
 
 /**
- * @brief Current read period in milliseconds.
+ * @brief Current report period in milliseconds.
  */
 uint32_t sensors_get_period(void);
 

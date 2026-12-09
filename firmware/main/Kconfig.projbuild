@@ -1,11 +1,31 @@
 menu "envmon"
 
 	config ENVMON_SENSOR_PERIOD_S
-		int "Default sensor read period (seconds)"
+		int "Default report period (seconds)"
 		range 2 3600
 		default 30
 		help
-		  Used until a period is saved from the console or Home Assistant.
+		  How often the average of the samples is reported. Used until a
+		  period is saved from the console or Home Assistant.
+
+	config ENVMON_SAMPLE_MS
+		int "Sample interval (ms)"
+		depends on BOARD_POWER_MAINS
+		range 1000 10000
+		default 2000
+		help
+		  How often every sensor is read. The samples are averaged over the
+		  report period; the console "sensors" command shows the newest one.
+
+	config ENVMON_EARLY_REPORT_MIN_S
+		int "Minimum time between early reports (seconds)"
+		depends on BOARD_POWER_MAINS
+		range 2 300
+		default 10
+		help
+		  A big jump in a value (see s_jump in sensors.c) is reported right
+		  away instead of at the end of the period, but at most this often,
+		  so a fast-changing room cannot flood Home Assistant.
 
 	config ENVMON_PM_WARMUP_S
 		int "Hide PM values after the SEN66 starts (seconds)"

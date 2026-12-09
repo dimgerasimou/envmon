@@ -15,7 +15,7 @@ extern "C" {
 typedef struct {
 	char wifi_ssid[33];                     /*!< 802.11 limit: 32 bytes + NUL */
 	char wifi_pass[65];                     /*!< WPA2: 8..63 characters, or 64 hex digits */
-	uint32_t period_ms;                     /*!< Sensor read period */
+	uint32_t period_ms;                     /*!< Report period (average of samples) */
 	char node_name[SETTINGS_NODE_NAME_MAX]; /*!< a-z 0-9 '-', never empty */
 	char mqtt_uri[128];                     /*!< e.g. mqtt://192.168.1.10:1883 */
 	char mqtt_user[33];                     /*!< Empty = anonymous */
@@ -55,7 +55,7 @@ esp_err_t settings_set_wifi_ssid(const char *ssid);
 esp_err_t settings_set_wifi_pass(const char *pass);
 
 /**
- * @brief Save the sensor read period. Does not change the running sensor task.
+ * @brief Save the report period. Does not change the running sensor task.
  *
  * @return ESP_OK, ESP_ERR_INVALID_ARG if outside SENSORS_PERIOD_MIN_MS..MAX_MS,
  *         or an NVS error

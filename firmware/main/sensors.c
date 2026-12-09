@@ -18,7 +18,7 @@
 #define RETRY_MIN          pdMS_TO_TICKS(5000)   /* first re-init delay */
 #define RETRY_MAX          pdMS_TO_TICKS(300000) /* re-init delay cap (5 min) */
 #define PRESSURE_STEP_PA   100.0f                /* resend CO2 compensation after 1 hPa change */
-#define SEN66_STATUS_EVERY 30                    /* check SEN66 health every N reads */
+#define SEN66_STATUS_EVERY 150                   /* check SEN66 health every N reads (5 min) */
 #define SENSORS_TASK_STACK 4096
 #define SENSORS_TASK_PRIO  5
 
@@ -493,28 +493,133 @@ static void read_all(sample_t *smp)
 	update_co2_pressure(&smp->best);
 }
 
+/*
+ * Reporting: sample often, report the average once per period, and report
+ * big jumps right away.
+ */
+
+/*
+ * A jump is a change from the last reported value of at least
+ * max(step, frac * |last value|): step ignores noise at low values, frac at high
+ * ones (PM noise grows with the concentration). step 0 = never report early.
+ */
+typedef struct {
+	float step; /* in the quantity's unit */
+	float frac; /* fraction of the last value */
+} jump_t;
+
+static const jump_t s_jump[SENSORS_QTY_COUNT] = {
+	[SENSORS_TEMPERATURE] = { 0.5f, 0 }, [SENSORS_HUMIDITY] = { 3.0f, 0 },
+	[SENSORS_PRESSURE] = { 0, 0 }, /* changes slowly: the average is enough */
+	[SENSORS_CO2] = { 100.0f, 0.2f },    [SENSORS_PM1_0] = { 5.0f, 0.3f },
+	[SENSORS_PM2_5] = { 5.0f, 0.3f },    [SENSORS_PM4_0] = { 5.0f, 0.3f },
+	[SENSORS_PM10] = { 5.0f, 0.3f },     [SENSORS_VOC_INDEX] = { 30.0f, 0 },
+	[SENSORS_NOX_INDEX] = { 30.0f, 0 },  [SENSORS_AQI] = { 1.0f, 0 },
+	[SENSORS_TVOC] = { 100.0f, 0.3f },   [SENSORS_ECO2] = { 100.0f, 0.2f },
+};
+
+/* Running sum of the valid samples of each quantity in this period */
+typedef struct {
+	float sum[SENSORS_QTY_COUNT];
+	uint16_t n[SENSORS_QTY_COUNT];
+	const char *src[SENSORS_QTY_COUNT]; /* source of the newest sample */
+} avg_t;
+
+static void avg_add(avg_t *a, const sensors_data_t *d)
+{
+	for (sensors_qty_t q = 0; q < SENSORS_QTY_COUNT; q++) {
+		if (!d->qty[q].valid)
+			continue;
+		a->sum[q] += d->qty[q].value;
+		a->n[q]++;
+		a->src[q] = d->qty[q].src;
+	}
+}
+
+static void avg_get(const avg_t *a, sensors_data_t *out)
+{
+	for (sensors_qty_t q = 0; q < SENSORS_QTY_COUNT; q++)
+		out->qty[q] = (sensors_param_t){
+			.valid = a->n[q] > 0,
+			.value = a->n[q] ? a->sum[q] / a->n[q] : 0,
+			.src = a->src[q],
+		};
+}
+
+/*
+ * Did anything change enough since the last report? A quantity that becomes
+ * valid counts (e.g. PM after the warm-up). One that drops out does not: a
+ * single failed read is no news, and the next average shows a lasting one.
+ */
+static bool jumped(const sensors_data_t *last, const sensors_data_t *now)
+{
+	for (sensors_qty_t q = 0; q < SENSORS_QTY_COUNT; q++) {
+		const sensors_param_t *a = &last->qty[q];
+		const sensors_param_t *b = &now->qty[q];
+
+		if (!b->valid)
+			continue;
+		if (!a->valid)
+			return true;
+		if (s_jump[q].step <= 0)
+			continue;
+
+		float limit = fmaxf(s_jump[q].step, s_jump[q].frac * fabsf(a->value));
+
+		if (fabsf(b->value - a->value) >= limit) {
+			ESP_LOGD(TAG, "jump in %s: %.2f -> %.2f", sensors_qty_info(q)->name,
+			         a->value, b->value);
+			return true;
+		}
+	}
+	return false;
+}
+
 static void sensors_task(void *arg)
 {
-	static sample_t smp; /* static: ~450 bytes, keep it off the task stack */
+	/* static: together ~1 KB, keep them off the task stack */
+	static sample_t smp;
+	static sensors_data_t report; /* the last one put on the queue */
+	static avg_t avg;
+	const TickType_t sample = pdMS_TO_TICKS(CONFIG_ENVMON_SAMPLE_MS);
+	const TickType_t early_min = pdMS_TO_TICKS(CONFIG_ENVMON_EARLY_REPORT_MIN_S * 1000);
+	TickType_t period_start = xTaskGetTickCount();
+	bool reported = false;
 
 	for (;;) {
 		TickType_t start = xTaskGetTickCount();
 
 		read_all(&smp);
-		xQueueOverwrite(s_queue, &smp.best);
+		avg_add(&avg, &smp.best);
 
 		xSemaphoreTake(s_latest_lock, portMAX_DELAY);
 		s_latest = smp;
 		s_have_latest = true;
 		xSemaphoreGive(s_latest_lock);
 
-		ESP_LOGD(TAG, "stack free: %u bytes", (unsigned)uxTaskGetStackHighWaterMark(NULL));
+		TickType_t now = xTaskGetTickCount();
+		TickType_t since = now - period_start;
+		bool early = !reported || (since >= early_min && jumped(&report, &smp.best));
 
-		/* sleep for the rest of the period, or until sensors_set_period() wakes us */
-		TickType_t period = pdMS_TO_TICKS(atomic_load(&s_period_ms));
+		if (early || since >= pdMS_TO_TICKS(atomic_load(&s_period_ms))) {
+			/* early: the newest sample, an average would hide the jump */
+			if (early)
+				report = smp.best;
+			else
+				avg_get(&avg, &report);
+			xQueueOverwrite(s_queue, &report);
+			avg = (avg_t){ 0 };
+			period_start = now;
+			reported = true;
+			ESP_LOGD(TAG, "%s report, stack free: %u bytes",
+			         early ? "early" : "periodic",
+			         (unsigned)uxTaskGetStackHighWaterMark(NULL));
+		}
+
+		/* sleep until the next sample, or until sensors_sen66_clean() wakes us */
 		TickType_t elapsed = xTaskGetTickCount() - start;
 
-		ulTaskNotifyTake(pdTRUE, elapsed < period ? period - elapsed : 0);
+		ulTaskNotifyTake(pdTRUE, elapsed < sample ? sample - elapsed : 0);
 	}
 }
 
@@ -528,10 +633,8 @@ esp_err_t sensors_set_period(uint32_t period_ms)
 	ESP_RETURN_ON_FALSE(period_valid(period_ms), ESP_ERR_INVALID_ARG, TAG,
 	                    "period %lu ms out of range", (unsigned long)period_ms);
 
-	atomic_store(&s_period_ms, period_ms);
-	ESP_LOGI(TAG, "period set to %lu ms", (unsigned long)period_ms);
-	if (s_task)
-		xTaskNotifyGive(s_task);
+	atomic_store(&s_period_ms, period_ms); /* the task checks it after every sample */
+	ESP_LOGI(TAG, "report period set to %lu ms", (unsigned long)period_ms);
 	return ESP_OK;
 }
 
@@ -540,7 +643,7 @@ esp_err_t sensors_sen66_clean(void)
 #if CONFIG_BOARD_HAS_SEN66
 	atomic_store(&s_sen66_clean_req, true);
 	if (s_task)
-		xTaskNotifyGive(s_task); /* wake it now instead of at the next period */
+		xTaskNotifyGive(s_task); /* wake it now instead of at the next sample */
 	return ESP_OK;
 #else
 	return ESP_ERR_NOT_SUPPORTED;
